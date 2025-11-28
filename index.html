@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TradingView Clone</title>
+
+  <!-- Lightweight Charts -->
+  <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      background: #0d1117;
+      font-family: Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    #topbar {
+      width: 100%;
+      height: 55px;
+      background: #161b22;
+      display: flex;
+      align-items: center;
+      padding: 5px 10px;
+      border-bottom: 1px solid #30363d;
+      gap: 10px;
+    }
+
+    #toolbar {
+      width: 60px;
+      background: #161b22;
+      height: calc(100vh - 55px);
+      border-right: 1px solid #30363d;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 15px;
+      gap: 15px;
+    }
+
+    .tool {
+      width: 40px;
+      height: 40px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      cursor: pointer;
+      color: white;
+    }
+
+    .tool:hover {
+      background: #30363d;
+    }
+
+    #chart-area {
+      position: absolute;
+      left: 60px;
+      top: 55px;
+      right: 0;
+      bottom: 0;
+    }
+
+    canvas.drawing-layer {
+      position: absolute;
+      left: 60px;
+      top: 55px;
+      right: 0;
+      bottom: 0;
+      z-index: 10;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Barra superior -->
+  <div id="topbar">
+    <select id="symbol" style="padding:7px;background:#21262d;color:white;border:1px solid #30363d;border-radius:5px;">
+      <option value="BTC">Bitcoin (BTC)</option>
+      <option value="ETH">Ethereum (ETH)</option>
+      <option value="SPX">SPX 500</option>
+      <option value="NZDUSD">NZD/USD</option>
+    </select>
+
+    <select id="timeframe" style="padding:7px;background:#21262d;color:white;border:1px solid #30363d;border-radius:5px;">
+      <option value="1">1h</option>
+      <option value="4">4h</option>
+      <option value="24">1D</option>
+      <option value="168">1W</option>
+      <option value="720">1M</option>
+    </select>
+  </div>
+
+  <!-- Barra de herramientas -->
+  <div id="toolbar">
+    <div class="tool" data-tool="line">—</div>
+    <div class="tool" data-tool="brush">✎</div>
+    <div class="tool" data-tool="rect">▭</div>
+    <div class="tool" data-tool="arrow">➤</div>
+    <div class="tool" data-tool="erase">⌫</div>
+    <div class="tool" data-tool="move">↔</div>
+  </div>
+
+  <!-- Área del gráfico -->
+  <div id="chart-area"></div>
+
+  <!-- Capa para dibujar -->
+  <canvas id="draw" class="drawing-layer"></canvas>
+
+
+  <script>
+    const chartContainer = document.getElementById("chart-area");
+    const canvas = document.getElementById("draw");
+    const ctx = canvas.getContext("2d");
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth - 60;
+      canvas.height = window.innerHeight - 55;
+    }
+    resizeCanvas();
+    window.onresize = resizeCanvas;
+
+    // Crear gráfico
+    const chart = LightweightCharts.createChart(chartContainer, {
+      layout: {
+        background: { color: "#0d1117" },
+        textColor: "#d1d4dc",
+      },
+      grid: {
+        vertLines: { color: "#2a2e39" },
+        horzLines: { color: "#2a2e39" },
+      },
+    });
+
+    const candles = chart.addCandlestickSeries({
+      upColor: "#00ff99",
+      downColor: "#ff4d4d",
+      borderVisible: false,
+      wickUpColor: "#00ff99",
+      wickDownColor: "#ff4d4d",
+    });
+
+    // Indicadores
+    const ema21 = chart.addLineSeries({ color: "#ffcc00", lineWidth: 2 });
+    const ema50 = chart.addLineSeries({ color: "#0099ff", lineWidth: 2 });
+    const ema200 = chart.addLineSeries({ color: "#ff00ff", lineWidth: 2 });
+
+    // -------- CARGAR DATOS --------
+    async function loadData(symbol) {
+      const url =
+        symbol === "BTC"
+          ? "https://api.coingecko.com/api/v3/coins/bitcoin/ohlc?vs_currency=usd&days=365"
+          : symbol === "ETH"
+          ? "https://api.coingecko.com/api/v3/coins/ethereum/ohlc?vs_currency=usd&days=365"
+          : null;
+
+      if (!url) return;
+
+      const res = await fetch(url);
+      const data = await res.json();
+
+      candles.setData(
+        data.map((d) => ({
+          time: Math.floor(d[0] / 1000),
+          open: d[1],
+          high: d[2],
+          low: d[3],
+          close: d[4],
+        }))
+      );
+
+      calcIndicators(data);
+    }
+
+    // CALCULAR EMA
+    function calcEMA(data, length) {
+      let ema = [];
+      let k = 2 / (length + 1);
+      let prev = data[0][4];
+
+      data.forEach((d, i) => {
+        let close = d[4];
+        let value = i === 0 ? close : close * k + prev * (1 - k);
+        ema.push({ time: Math.floor(d[0] / 1000), value });
+        prev = value;
+      });
+
+      return ema;
+    }
+
+    function calcIndicators(data) {
+      ema21.setData(calcEMA(data, 21));
+      ema50.setData(calcEMA(data, 50));
+      ema200.setData(calcEMA(data, 200));
+    }
+
+    loadData("BTC");
+
+    document.getElementById("symbol").addEventListener("change", (e) => {
+      loadData(e.target.value);
+    });
+
+    // ----------- HERRAMIENTAS DE DIBUJO -----------
+
+    let tool = null;
+    let drawing = false;
+    let startX = 0;
+    let startY = 0;
+
+    document.querySelectorAll(".tool").forEach((t) => {
+      t.onclick = () => (tool = t.dataset.tool);
+    });
+
+    canvas.onmousedown = (e) => {
+      drawing = true;
+      startX = e.offsetX;
+      startY = e.offsetY;
+
+      if (tool === "brush") {
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+      }
+    };
+
+    canvas.onmousemove = (e) => {
+      if (!drawing) return;
+
+      if (tool === "brush") {
+        ctx.lineTo(e.offsetX, e.offsetY);
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    };
+
+    canvas.onmouseup = (e) => {
+      if (!drawing) return;
+
+      if (tool === "line") {
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(e.offsetX, e.offsetY);
+        ctx.stroke();
+      }
+
+      if (tool === "rect") {
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(
+          startX,
+          startY,
+          e.offsetX - startX,
+          e.offsetY - startY
+        );
+      }
+
+      if (tool === "arrow") {
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(e.offsetX, e.offsetY);
+        ctx.stroke();
+
+        const angle = Math.atan2(
+          e.offsetY - startY,
+          e.offsetX - startX
+        );
+        const head = 10;
+
+        ctx.beginPath();
+        ctx.moveTo(e.offsetX, e.offsetY);
+        ctx.lineTo(
+          e.offsetX - head * Math.cos(angle - Math.PI / 6),
+          e.offsetY - head * Math.sin(angle - Math.PI / 6)
+        );
+        ctx.lineTo(
+          e.offsetX - head * Math.cos(angle + Math.PI / 6),
+          e.offsetY - head * Math.sin(angle + Math.PI / 6)
+        );
+        ctx.fillStyle = "white";
+        ctx.fill();
+      }
+
+      if (tool === "erase") {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+
+      drawing = false;
+    };
+  </script>
+
+</body>
+</html>
